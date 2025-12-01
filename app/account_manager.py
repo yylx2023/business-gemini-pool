@@ -290,10 +290,13 @@ class AccountManager:
                     account = db.query(Account).filter(Account.id == i + 1).first()
                     if account:
                         # 更新现有账号
+                        new_csesidx = acc_data.get("csesidx")
+                        new_secure_c_ses = acc_data.get("secure_c_ses")
+                        print(f"[数据库] 更新账号 {i}: csesidx={new_csesidx[:15] if new_csesidx else 'N/A'}..., secure_c_ses={new_secure_c_ses[:20] if new_secure_c_ses else 'N/A'}...")
                         account.team_id = acc_data.get("team_id")
-                        account.secure_c_ses = acc_data.get("secure_c_ses")
+                        account.secure_c_ses = new_secure_c_ses
                         account.host_c_oses = acc_data.get("host_c_oses")
-                        account.csesidx = acc_data.get("csesidx")
+                        account.csesidx = new_csesidx
                         account.user_agent = acc_data.get("user_agent")
                         account.available = acc_data.get("available", True)
                         account.tempmail_url = acc_data.get("tempmail_url")

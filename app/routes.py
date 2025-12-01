@@ -867,6 +867,10 @@ def register_routes(app):
                 # 快速复制账号和状态数据
                 accounts_snapshot = [dict(acc) for acc in account_manager.accounts]  # 深拷贝避免后续修改
                 states_snapshot = {k: dict(v) for k, v in account_manager.account_states.items()}  # 深拷贝
+                # 调试日志：显示内存中的账号数据
+                if accounts_snapshot:
+                    acc0 = accounts_snapshot[0]
+                    print(f"[API] 获取账号列表 - 账号0 csesidx: {acc0.get('csesidx', 'N/A')[:15] if acc0.get('csesidx') else 'N/A'}...")
         except Exception as e:
             from .logger import print
             print(f"[错误] 获取账号快照失败: {e}", _level="ERROR")

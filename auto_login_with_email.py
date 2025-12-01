@@ -2054,6 +2054,12 @@ def save_to_config(cookies_data: Dict[str, str], account_index: Optional[int] = 
 
             # 在锁外保存配置，避免阻塞
             account_manager.save_config()
+
+            # 验证内存中的数据是否已更新
+            with account_manager.lock:
+                updated_acc = account_manager.accounts[account_index]
+                print(f"[保存] 验证更新 - csesidx: {updated_acc.get('csesidx', 'N/A')[:15]}..., secure_c_ses: {updated_acc.get('secure_c_ses', 'N/A')[:20]}...")
+
             if account_index is not None and account_index < len(account_manager.accounts):
                 print(f"[保存] ✓ 已更新账号 {account_index}")
             else:
