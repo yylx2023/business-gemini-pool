@@ -1919,6 +1919,7 @@ def get_accounts():
             "csesidx": acc.get("csesidx", ""),
             "user_agent": acc.get("user_agent", ""),
             "email": acc.get("email", ""),
+            "tempmail_url": acc.get("tempmail_url", ""),
             "available": effective_available,
             "unavailable_reason": acc.get("unavailable_reason", ""),
             "cooldown_until": cooldown_until if cooldown_active else None,
@@ -1954,6 +1955,7 @@ def _add_account_impl(data):
         acc["csesidx"] = data.get("csesidx", acc.get("csesidx", ""))
         acc["user_agent"] = data.get("user_agent", acc.get("user_agent", "Mozilla/5.0"))
         acc["email"] = data.get("email", acc.get("email", ""))
+        acc["tempmail_url"] = data.get("tempmail_url", acc.get("tempmail_url", ""))
         acc["available"] = True
 
         # 清除 JWT 缓存，强制重新获取
@@ -1984,6 +1986,7 @@ def _add_account_impl(data):
             "csesidx": data.get("csesidx", ""),
             "user_agent": data.get("user_agent", "Mozilla/5.0"),
             "email": data.get("email", ""),
+            "tempmail_url": data.get("tempmail_url", ""),
             "available": True
         }
 
@@ -2039,7 +2042,13 @@ def update_account(account_id):
         acc["user_agent"] = data["user_agent"]
     if "email" in data:
         acc["email"] = data["email"]
-    
+    # 临时邮箱URL：允许设置为空字符串来清空
+    if "tempmail_url" in data:
+        if data["tempmail_url"]:
+            acc["tempmail_url"] = data["tempmail_url"]
+        else:
+            acc.pop("tempmail_url", None)
+
     # 同步更新config中的accounts
     account_manager.config["accounts"] = account_manager.accounts
     account_manager.save_config()
@@ -2120,6 +2129,87 @@ def refresh_account_cookies(account_id):
     account_manager.save_config()
     
     return jsonify({"success": True, "message": "Cookie已刷新"})
+
+
+@app.route('/api/accounts/<int:account_id>/auto-refresh-cookie', methods=['POST'])
+@require_admin
+def auto_refresh_account_cookies(account_id):
+    """自动刷新账号的 Cookie（使用临时邮箱方式）
+
+    需要配置临时邮箱URL（tempmail_url）才能使用此功能。
+    """
+    if account_id < 0 or account_id >= len(account_manager.accounts):
+        return jsonify({"error": "账号不存在"}), 404
+
+    acc = account_manager.accounts[account_id]
+
+    # 检查是否配置了临时邮箱URL
+    tempmail_url = acc.get("tempmail_url", "")
+    if not tempmail_url:
+        return jsonify({
+            "error": "未配置临时邮箱URL",
+            "detail": "请先在账号设置中配置临时邮箱URL（包含JWT token）"
+        }), 400
+
+    # 先检查 Playwright 是否可用
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return jsonify({
+            "error": "Playwright 未安装",
+            "detail": "请运行: pip install playwright && playwright install chromium"
+        }), 400
+
+    # 尝试导入并执行自动刷新
+    try:
+        import sys
+        from pathlib import Path
+        # 添加项目根目录到路径
+        project_root = Path(__file__).parent
+        if str(project_root) not in sys.path:
+            sys.path.insert(0, str(project_root))
+
+        from auto_login_with_email import refresh_single_account
+
+        # 调用单个账号刷新函数
+        data = request.json or {}
+        use_headless = data.get("headless", True)
+        success = refresh_single_account(account_id, acc, headless=use_headless)
+
+        if success:
+            # 重新加载配置，获取最新的账号状态
+            account_manager.load_config()
+            return jsonify({"success": True, "message": "Cookie已自动刷新（使用临时邮箱）"})
+        else:
+            return jsonify({
+                "error": "自动刷新失败",
+                "detail": "请检查临时邮箱配置或手动刷新"
+            }), 500
+    except ImportError as e:
+        error_msg = str(e)
+        if "playwright" in error_msg.lower():
+            return jsonify({
+                "error": "Playwright 浏览器未安装",
+                "detail": "请运行: playwright install chromium"
+            }), 400
+        return jsonify({
+            "error": "自动刷新功能未启用",
+            "detail": f"需要安装依赖模块: {error_msg}"
+        }), 400
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        error_msg = str(e)
+        # 检查是否是 Playwright 浏览器未安装的错误
+        if "executable doesn't exist" in error_msg or "browserType.launch" in error_msg:
+            return jsonify({
+                "error": "Playwright 浏览器未安装",
+                "detail": "请运行: playwright install chromium"
+            }), 400
+        return jsonify({
+            "error": "刷新过程出错",
+            "detail": error_msg
+        }), 500
 
 
 @app.route('/api/accounts/<int:account_id>/test', methods=['GET'])

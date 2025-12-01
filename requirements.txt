@@ -10,3 +10,6 @@ requests>=2.25.0
 
 # SSL警告处理（requests依赖）
 urllib3>=1.26.0
+
+# 浏览器自动化（用于自动刷新Cookie）
+playwright>=1.40.0
