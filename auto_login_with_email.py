@@ -2024,10 +2024,26 @@ def save_to_config(cookies_data: Dict[str, str], account_index: Optional[int] = 
                 # 清除过期标记
                 old_account.pop("cookie_expired", None)
                 old_account.pop("cookie_expired_time", None)
-                
+
                 # 恢复账号可用状态
                 old_account["available"] = True
-                
+
+                # 清除 JWT 缓存和 session（关键：Cookie 更新后必须清除旧的 JWT 缓存）
+                state = account_manager.account_states.get(account_index, {})
+                state["jwt"] = None
+                state["jwt_time"] = 0
+                state["session"] = None
+                state["cookie_expired"] = False
+                state["available"] = True
+
+                # 清除冷却状态（Cookie 已刷新，账号应该立即恢复可用）
+                if "cooldown_until" in state:
+                    state.pop("cooldown_until", None)
+                if "cooldown_reason" in state:
+                    state.pop("cooldown_reason", None)
+                if "cooldown_until" in old_account:
+                    old_account.pop("cooldown_until", None)
+
                 account_manager.config["accounts"] = account_manager.accounts
                 account_manager.save_config()
                 print(f"[保存] ✓ 已更新账号 {account_index}")
