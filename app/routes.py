@@ -1219,8 +1219,8 @@ def register_routes(app):
             success = refresh_single_account(account_id, acc, headless=use_headless)
             
             if success:
-                # 重新加载配置，获取最新的账号状态
-                account_manager.load_config()
+                # 注意：不要调用 load_config()，因为它会重置 account_states 中已清除的 JWT 缓存
+                # save_to_config() 已经正确更新了内存中的账号数据和状态
                 # 推送刷新成功事件
                 try:
                     emit_cookie_refresh_progress(account_id, "success", "Cookie 刷新成功", 1.0)

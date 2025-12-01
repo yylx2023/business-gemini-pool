@@ -1998,61 +1998,66 @@ def save_to_config(cookies_data: Dict[str, str], account_index: Optional[int] = 
             if tempmail_name:
                 account_data["tempmail_name"] = tempmail_name
             
-            # 更新现有账号或创建新账号
-            if account_index is not None and 0 <= account_index < len(account_manager.accounts):
-                # 更新现有账号，只更新 Cookie 相关字段，保留其他所有字段
-                old_account = account_manager.accounts[account_index]
-                
-                # 只更新 Cookie 相关字段
-                old_account["secure_c_ses"] = account_data["secure_c_ses"]
-                old_account["host_c_oses"] = account_data["host_c_oses"]
-                old_account["csesidx"] = account_data["csesidx"]
-                
-                # 如果新数据有 team_id，更新它；否则保留原有的（包括空字符串）
-                if "team_id" in cookies_data and cookies_data["team_id"]:
-                    old_account["team_id"] = cookies_data["team_id"]
-                # 如果新数据没有 team_id，保留原有的（不覆盖）
-                
-                # 如果提供了邮箱名称，更新它
-                if tempmail_name:
-                    old_account["tempmail_name"] = tempmail_name
-                # 如果新数据没有 tempmail_name，保留原有的（不覆盖）
-                
-                # 保留 tempmail_url（如果存在）
-                # 不更新 user_agent，保留原有的
-                
-                # 清除过期标记
-                old_account.pop("cookie_expired", None)
-                old_account.pop("cookie_expired_time", None)
+            # 更新现有账号或创建新账号（使用锁保护并发访问）
+            with account_manager.lock:
+                if account_index is not None and 0 <= account_index < len(account_manager.accounts):
+                    # 更新现有账号，只更新 Cookie 相关字段，保留其他所有字段
+                    old_account = account_manager.accounts[account_index]
 
-                # 恢复账号可用状态
-                old_account["available"] = True
+                    # 只更新 Cookie 相关字段
+                    old_account["secure_c_ses"] = account_data["secure_c_ses"]
+                    old_account["host_c_oses"] = account_data["host_c_oses"]
+                    old_account["csesidx"] = account_data["csesidx"]
 
-                # 清除 JWT 缓存和 session（关键：Cookie 更新后必须清除旧的 JWT 缓存）
-                state = account_manager.account_states.get(account_index, {})
-                state["jwt"] = None
-                state["jwt_time"] = 0
-                state["session"] = None
-                state["cookie_expired"] = False
-                state["available"] = True
+                    # 如果新数据有 team_id，更新它；否则保留原有的（包括空字符串）
+                    if "team_id" in cookies_data and cookies_data["team_id"]:
+                        old_account["team_id"] = cookies_data["team_id"]
+                    # 如果新数据没有 team_id，保留原有的（不覆盖）
 
-                # 清除冷却状态（Cookie 已刷新，账号应该立即恢复可用）
-                if "cooldown_until" in state:
+                    # 如果提供了邮箱名称，更新它
+                    if tempmail_name:
+                        old_account["tempmail_name"] = tempmail_name
+                    # 如果新数据没有 tempmail_name，保留原有的（不覆盖）
+
+                    # 保留 tempmail_url（如果存在）
+                    # 不更新 user_agent，保留原有的
+
+                    # 清除过期标记
+                    old_account.pop("cookie_expired", None)
+                    old_account.pop("cookie_expired_time", None)
+
+                    # 恢复账号可用状态
+                    old_account["available"] = True
+
+                    # 清除 JWT 缓存和 session（关键：Cookie 更新后必须清除旧的 JWT 缓存）
+                    # 使用 setdefault 确保状态被正确设置到字典中
+                    state = account_manager.account_states.setdefault(account_index, {})
+                    state["jwt"] = None
+                    state["jwt_time"] = 0
+                    state["session"] = None
+                    state["cookie_expired"] = False
+                    state["available"] = True
+
+                    # 清除冷却状态（Cookie 已刷新，账号应该立即恢复可用）
                     state.pop("cooldown_until", None)
-                if "cooldown_reason" in state:
                     state.pop("cooldown_reason", None)
-                if "cooldown_until" in old_account:
+                    state.pop("quota_type_cooldowns", None)  # 清除所有配额类型的冷却
                     old_account.pop("cooldown_until", None)
+                    old_account.pop("cooldown_reason", None)
 
-                account_manager.config["accounts"] = account_manager.accounts
-                account_manager.save_config()
+                    account_manager.config["accounts"] = account_manager.accounts
+                else:
+                    # 创建新账号
+                    account_manager.accounts.append(account_data)
+                    account_manager.config["accounts"] = account_manager.accounts
+                    account_index = len(account_manager.accounts) - 1
+
+            # 在锁外保存配置，避免阻塞
+            account_manager.save_config()
+            if account_index is not None and account_index < len(account_manager.accounts):
                 print(f"[保存] ✓ 已更新账号 {account_index}")
             else:
-                # 创建新账号
-                account_manager.accounts.append(account_data)
-                account_manager.config["accounts"] = account_manager.accounts
-                account_manager.save_config()
-                print(f"[保存] ✓ 已保存新账号（账号 {len(account_manager.accounts) - 1}）")
+                print(f"[保存] ✓ 已保存新账号（账号 {account_index}）")
             
             return
         except ImportError:
